@@ -236,6 +236,10 @@
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .who .sub { font-size: 12px; color: var(--muted); }
+  .badges {
+    flex: none;
+    display: flex; flex-direction: column; align-items: flex-end; gap: 5px;
+  }
   .rank {
     flex: none;
     font-size: 10px; font-weight: 800; letter-spacing: .12em;
@@ -243,7 +247,41 @@
     background: rgba(244, 197, 66, .12);
     border: 1px solid rgba(244, 197, 66, .3);
     padding: 5px 8px; border-radius: 8px;
+    white-space: nowrap;
   }
+  .rank.role-leader {
+    font-size: 9px; letter-spacing: .08em;
+    color: #211a05;
+    background: linear-gradient(180deg, #f8d465, #dcb02e);
+    border-color: transparent;
+  }
+  .rank.role-deputy {
+    font-size: 9px; letter-spacing: .08em;
+    color: #bfdbfe;
+    background: rgba(96, 165, 250, .14);
+    border-color: rgba(96, 165, 250, .35);
+  }
+  .card-role {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    margin-top: 10px; padding-top: 10px;
+    border-top: 1px solid var(--line-soft);
+  }
+  .card-role > span { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .role-select {
+    width: auto; max-width: 170px;
+    padding: 6px 10px;
+    font-size: 12px; font-weight: 600;
+    border-radius: 8px;
+  }
+  .warn-badge {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 11px; font-weight: 700;
+    padding: 2px 8px; border-radius: 999px;
+    white-space: nowrap;
+  }
+  .warn-low { color: #fde68a; background: rgba(244, 197, 66, .12); border: 1px solid rgba(244, 197, 66, .3); }
+  .warn-mid { color: #fdba74; background: rgba(251, 146, 60, .12); border: 1px solid rgba(251, 146, 60, .32); }
+  .warn-high { color: #fda4af; background: rgba(251, 113, 133, .12); border: 1px solid rgba(251, 113, 133, .35); }
   .timer-row { display: flex; align-items: baseline; gap: 8px; margin-top: 14px; }
   .timer {
     font: 800 21px/1 ui-monospace, Consolas, "Cascadia Mono", monospace;
@@ -431,6 +469,7 @@
       <div class="stat"><b id="stat-active">0</b><span>на таймере</span></div>
       <div class="stat"><b id="stat-soon">0</b><span>скоро истекают</span></div>
       <div class="stat"><b id="stat-rewards">0</b><span>наград</span></div>
+      <div class="stat"><b id="stat-warns">0</b><span>варнов</span></div>
     </div>
     <div class="backup">
       <button type="button" class="btn ghost sm" id="exportBtn">Экспорт</button>
@@ -445,6 +484,7 @@
     <button type="button" class="tab-btn active" data-tab="members">Участники</button>
     <button type="button" class="tab-btn" data-tab="roster">Капт состав</button>
     <button type="button" class="tab-btn" data-tab="rewards">Награды</button>
+    <button type="button" class="tab-btn" data-tab="warns">Варны</button>
     <button type="button" class="tab-btn" data-tab="events">Мероприятия</button>
     <button type="button" class="tab-btn" data-tab="archive">Архив</button>
   </div>
@@ -559,6 +599,42 @@
           </tr>
         </thead>
         <tbody id="rewards-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ================= WARNS ================= -->
+  <section class="tab-panel" id="tab-warns">
+    <form class="panel form" id="form-warn" autocomplete="off">
+      <div class="form-head">
+        <h2>Выдать варн</h2>
+        <span class="hint">1–2 жёлтый · 3–4 оранжевый · 5+ красный</span>
+      </div>
+      <div class="grid-2">
+        <label>Кому
+          <select id="w-member" required></select>
+        </label>
+        <label>Причина
+          <input id="w-reason" placeholder="За что выдан варн" required>
+        </label>
+      </div>
+      <div>
+        <button type="submit" class="btn primary">Выдать варн</button>
+      </div>
+    </form>
+
+    <div class="panel table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Дата</th>
+            <th>Кому</th>
+            <th>Причина</th>
+            <th>Всего</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="warns-body"></tbody>
       </table>
     </div>
   </section>
@@ -788,9 +864,15 @@
       members: [],
       roster: [],
       rewards: [],
+      warns: [],
       events: { airdrop: [], factory: [], capture: [] },
       archive: []
     };
+  }
+  function normalizePerson(p) {
+    if (!p || typeof p !== 'object') return p;
+    if (p.role !== 'leader' && p.role !== 'deputy') p.role = '';
+    return p;
   }
   function defaultRoster() {
     return ['Oni_On', 'Unique_Destiny', 'Rich_Farmila', 'Artem_Tores'].map(function (nick) {
@@ -800,9 +882,10 @@
   function normalize(data) {
     var s = fresh();
     if (!data || typeof data !== 'object') return s;
-    if (Array.isArray(data.members)) s.members = data.members.filter(function (m) { return m && m.id && m.nick; });
-    if (Array.isArray(data.roster)) s.roster = data.roster.filter(function (p) { return p && p.id && p.nick; });
+    if (Array.isArray(data.members)) s.members = data.members.filter(function (m) { return m && m.id && m.nick; }).map(normalizePerson);
+    if (Array.isArray(data.roster)) s.roster = data.roster.filter(function (p) { return p && p.id && p.nick; }).map(normalizePerson);
     if (Array.isArray(data.rewards)) s.rewards = data.rewards.filter(Boolean);
+    if (Array.isArray(data.warns)) s.warns = data.warns.filter(function (w) { return w && w.id && w.nick; });
     if (Array.isArray(data.archive)) {
       s.archive = data.archive.filter(Boolean).map(function (a) {
         if (a.status !== 'removed' && a.status !== 'expired') {
@@ -862,6 +945,42 @@
   function allPeople() {
     return state.members.concat(state.roster);
   }
+  function plural(n, one, few, many) {
+    var mod10 = n % 10;
+    var mod100 = n % 100;
+    if (mod10 === 1 && mod100 !== 11) return one;
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
+    return many;
+  }
+  function warnsOf(person) {
+    if (!person) return [];
+    return state.warns.filter(function (w) { return w.nick === person.nick; });
+  }
+  function warnClass(n) {
+    if (n >= 5) return 'warn-high';
+    if (n >= 3) return 'warn-mid';
+    return 'warn-low';
+  }
+  function roleBadge(p) {
+    if (p.role === 'leader') return '<span class="rank role-leader">ЛИДЕР</span>';
+    if (p.role === 'deputy') return '<span class="rank role-deputy">ЗАМ ЛИДЕРА</span>';
+    return '';
+  }
+  function warnBadge(p) {
+    var n = warnsOf(p).length;
+    if (!n) return '';
+    return '<span class="warn-badge ' + warnClass(n) + '">⚠ ' + n + ' ' + plural(n, 'варн', 'варна', 'варнов') + '</span>';
+  }
+  function roleRow(p) {
+    return '<div class="card-role">' +
+      '<span>Роль в банде</span>' +
+      '<select class="role-select" data-action="setRole" data-id="' + esc(p.id) + '">' +
+        '<option value=""' + (!p.role ? ' selected' : '') + '>Без роли</option>' +
+        '<option value="leader"' + (p.role === 'leader' ? ' selected' : '') + '>Лидер</option>' +
+        '<option value="deputy"' + (p.role === 'deputy' ? ' selected' : '') + '>Зам лидера</option>' +
+      '</select>' +
+    '</div>';
+  }
   function save() {
     try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch (e) {}
   }
@@ -891,6 +1010,7 @@
     $('#stat-active').textContent = active;
     $('#stat-soon').textContent = soon;
     $('#stat-rewards').textContent = state.rewards.length;
+    $('#stat-warns').textContent = state.warns.length;
   }
 
   /* ================= render: members ================= */
@@ -908,7 +1028,11 @@
           '<h3>' + esc(m.nick) + '</h3>' +
           '<span class="sub">' + esc(m.name || 'без имени') + '</span>' +
         '</div>' +
-        '<span class="rank">8 RANK</span>' +
+        '<div class="badges">' +
+          roleBadge(m) +
+          '<span class="rank">8 RANK</span>' +
+          warnBadge(m) +
+        '</div>' +
       '</div>' +
       '<div class="timer-row">' +
         '<span class="timer' + (expired ? ' is-expired' : '') + '" data-end="' + end + '" data-total="' + total + '">' +
@@ -923,8 +1047,10 @@
         '<span>До: <b>' + fmtTs(end) + '</b></span>' +
       '</div>' +
       (m.reason ? '<div class="note"><b>За что выдали:</b> ' + esc(m.reason) + '</div>' : '') +
+      roleRow(m) +
       '<div class="card-actions">' +
         '<button type="button" class="btn ghost" data-action="extend" data-id="' + esc(m.id) + '">+1 день</button>' +
+        '<button type="button" class="btn ghost" data-action="addWarn" data-id="' + esc(m.id) + '">+ Варн</button>' +
         '<button type="button" class="btn danger" data-action="removeMember" data-id="' + esc(m.id) + '">Забрать ранг</button>' +
       '</div>' +
     '</article>';
@@ -951,14 +1077,20 @@
           '<h3>' + esc(p.nick) + '</h3>' +
           '<span class="sub">' + esc(p.name || 'без имени') + '</span>' +
         '</div>' +
-        '<span class="rank roster-rank">КАПТ СОСТАВ</span>' +
+        '<div class="badges">' +
+          roleBadge(p) +
+          '<span class="rank roster-rank">КАПТ СОСТАВ</span>' +
+          warnBadge(p) +
+        '</div>' +
       '</div>' +
       '<div class="meta" style="margin-top:12px">' +
         '<span>Без таймера</span>' +
         '<span>Добавлен: <b>' + (p.addedAt ? fmtTs(p.addedAt) : '—') + '</b></span>' +
       '</div>' +
       (p.note ? '<div class="roster-note">' + esc(p.note) + '</div>' : '') +
+      roleRow(p) +
       '<div class="card-actions">' +
+        '<button type="button" class="btn ghost" data-action="addWarn" data-id="' + esc(p.id) + '">+ Варн</button>' +
         '<button type="button" class="btn danger" data-action="removeRoster" data-id="' + esc(p.id) + '">Убрать из состава</button>' +
       '</div>' +
     '</article>';
@@ -998,6 +1130,43 @@
         '<td>' + esc(r.reason || '—') + '</td>' +
         '<td class="ta-r">' +
           '<button type="button" class="icon-btn" data-action="delReward" data-id="' + esc(r.id) + '" title="Удалить">✕</button>' +
+        '</td>' +
+      '</tr>';
+    }).join('');
+  }
+
+  /* ================= render: warns ================= */
+  function renderWarnOptions() {
+    var select = $('#w-member');
+    if (!select) return;
+    var people = allPeople();
+    if (!people.length) {
+      select.innerHTML = '<option value="">Нет людей</option>';
+      return;
+    }
+    select.innerHTML = people.map(function (p) {
+      return '<option value="' + esc(p.id) + '">' + esc(p.nick) + (p.name ? ' — ' + esc(p.name) : '') + '</option>';
+    }).join('');
+  }
+
+  function renderWarns() {
+    var body = $('#warns-body');
+    if (!body) return;
+    var rows = state.warns.slice().sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
+    if (!rows.length) {
+      body.innerHTML = '<tr class="empty-row"><td colspan="5">Варнов пока нет</td></tr>';
+      return;
+    }
+    body.innerHTML = rows.map(function (w) {
+      var total = state.warns.filter(function (x) { return x.nick === w.nick; }).length;
+      var person = allPeople().find(function (p) { return p.nick === w.nick; });
+      return '<tr>' +
+        '<td class="nowrap">' + fmtTs(w.at) + '</td>' +
+        '<td><b>' + esc(w.nick) + '</b>' + (person ? '' : ' <span class="muted small">(не в составе)</span>') + '</td>' +
+        '<td>' + esc(w.reason || '—') + '</td>' +
+        '<td><span class="warn-badge ' + warnClass(total) + '">' + total + ' ' + plural(total, 'варн', 'варна', 'варнов') + '</span></td>' +
+        '<td class="ta-r">' +
+          '<button type="button" class="icon-btn" data-action="delWarn" data-id="' + esc(w.id) + '" title="Удалить варн">✕</button>' +
         '</td>' +
       '</tr>';
     }).join('');
@@ -1115,6 +1284,8 @@
     renderRoster();
     renderRewardOptions();
     renderRewards();
+    renderWarnOptions();
+    renderWarns();
     renderChips();
     renderEvents();
     renderArchive();
@@ -1290,6 +1461,58 @@
     toast(person.nick + ' убран из капт состава');
   }
 
+  function addWarnFor(person, reason) {
+    if (!person) return;
+    state.warns.unshift({
+      id: uid(),
+      personId: person.id,
+      nick: person.nick,
+      reason: String(reason || '').trim(),
+      at: Date.now()
+    });
+    save();
+    renderAll();
+    var total = warnsOf(person).length;
+    var level = total >= 5 ? ' · 5+ — вопрос снятия' : total >= 3 ? ' · 3+ — критично' : '';
+    toast(person.nick + ' · варн ' + total + level);
+  }
+
+  function addWarnPrompt(id) {
+    var person = allPeople().find(function (p) { return p.id === id; });
+    if (!person) return;
+    var reason = prompt('Причина варна для ' + person.nick + '?', '');
+    if (reason === null) return;
+    addWarnFor(person, reason);
+  }
+
+  function deleteWarn(id) {
+    var item = state.warns.find(function (w) { return w.id === id; });
+    if (!item) return;
+    if (!confirm('Удалить варн у «' + item.nick + '»?')) return;
+    state.warns = state.warns.filter(function (w) { return w.id !== id; });
+    save();
+    renderAll();
+    toast('Варн удалён');
+  }
+
+  function setRole(personId, role) {
+    var people = allPeople();
+    var person = people.find(function (p) { return p.id === personId; });
+    if (!person) return;
+    if (role !== 'leader' && role !== 'deputy') role = '';
+    if (role) {
+      people.forEach(function (p) {
+        if (p.id !== person.id && p.role === role) p.role = '';
+      });
+    }
+    person.role = role;
+    save();
+    renderAll();
+    if (role === 'leader') toast('Лидер банды · ' + person.nick);
+    else if (role === 'deputy') toast('Зам лидера · ' + person.nick);
+    else toast('Роль снята · ' + person.nick);
+  }
+
   function deleteEvent(type, id) {
     if (!state.events[type]) return;
     if (!confirm('Удалить эту запись?')) return;
@@ -1425,6 +1648,21 @@
       toast(nick + ' добавлен в капт состав');
     });
 
+    /* add warn */
+    $('#form-warn').addEventListener('submit', function (event) {
+      event.preventDefault();
+      var personId = $('#w-member').value;
+      var person = allPeople().find(function (p) { return p.id === personId; });
+      if (!person) {
+        toast('Сначала добавьте человека');
+        return;
+      }
+      var reason = $('#w-reason').value.trim();
+      if (!reason) return;
+      $('#w-reason').value = '';
+      addWarnFor(person, reason);
+    });
+
     /* add reward */
     $('#form-reward').addEventListener('submit', function (event) {
       event.preventDefault();
@@ -1459,6 +1697,13 @@
     bindEventForm('factory', '#form-factory');
     bindEventForm('capture', '#form-capture');
 
+    /* role select */
+    document.addEventListener('change', function (event) {
+      var select = event.target.closest('select[data-action="setRole"]');
+      if (!select) return;
+      setRole(select.dataset.id, select.value);
+    });
+
     /* delegated actions */
     document.addEventListener('click', function (event) {
       var btn = event.target.closest('[data-action]');
@@ -1478,6 +1723,10 @@
         removeMember(id);
       } else if (action === 'removeRoster') {
         removeRoster(id);
+      } else if (action === 'addWarn') {
+        addWarnPrompt(id);
+      } else if (action === 'delWarn') {
+        deleteWarn(id);
       } else if (action === 'delReward') {
         if (!confirm('Удалить это вознаграждение?')) return;
         state.rewards = state.rewards.filter(function (r) { return r.id !== id; });
