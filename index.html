@@ -843,9 +843,11 @@
     return s;
   }
   var state;
+  var hadSavedState = false;
   try {
     var stored = JSON.parse(localStorage.getItem(LS_KEY));
     if (stored) {
+      hadSavedState = true;
       state = normalize(stored);
       if (!Array.isArray(stored.roster)) {
         state.roster = defaultRoster();
@@ -1176,6 +1178,40 @@
     toast('Ранг забран · участник в архиве');
   }
 
+  function restoreKnownPeople() {
+    if (!hadSavedState) return [];
+    var flagKey = 'vagos_restore_three_v1';
+    try { if (localStorage.getItem(flagKey)) return []; } catch (e) {}
+
+    var nicks = ['Isamu_Rockstar', 'Napoleon_Rockstar', 'Nikita_Kenedi'];
+    var restored = [];
+    nicks.forEach(function (nick) {
+      if (state.members.some(function (m) { return m.nick === nick; })) return;
+      if (state.roster.some(function (p) { return p.nick === nick; })) return;
+
+      var archived = state.archive.filter(function (a) { return a.nick === nick; });
+      var item = archived[0] || null;
+      if (archived.length) {
+        state.archive = state.archive.filter(function (a) { return a.nick !== nick; });
+      }
+      state.members.push({
+        id: uid(),
+        nick: nick,
+        name: item ? (item.name || '') : '',
+        from: Date.now(),
+        dateStr: todayStr(),
+        timeStr: nowTimeStr(),
+        days: item ? (Number(item.days) || 1) : 1,
+        reason: item ? (item.reason || '') : ''
+      });
+      restored.push(nick);
+    });
+
+    try { localStorage.setItem(flagKey, '1'); } catch (e) {}
+    if (restored.length) save();
+    return restored;
+  }
+
   function archiveExpired() {
     var now = Date.now();
     var expired = state.members.filter(function (m) { return endOf(m) <= now; });
@@ -1308,8 +1344,13 @@
   function init() {
     initDates();
     var moved = archiveExpired();
+    var restored = restoreKnownPeople();
     renderAll();
-    if (moved) toast(moved === 1 ? 'Время вышло · участник в архиве' : 'Время вышло · в архиве: ' + moved);
+    if (restored.length) {
+      toast('Возвращены на 8 ранг: ' + restored.join(', '));
+    } else if (moved) {
+      toast(moved === 1 ? 'Время вышло · участник в архиве' : 'Время вышло · в архиве: ' + moved);
+    }
     setInterval(tick, 1000);
 
     /* main tabs */
